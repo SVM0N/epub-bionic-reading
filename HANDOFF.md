@@ -85,6 +85,16 @@ EPUB spec requires `mimetype` to be the first file in the ZIP and written uncomp
 
 ---
 
+## Bugs fixed (session 2)
+
+**macOS tempdir symlink** — `Path(tmpdir)` under macOS returns `/var/folders/...` which is a symlink to `/private/var/folders/...`. `.resolve()` on child paths returns the real path, causing `relative_to(epub_root)` to raise `ValueError`. Fixed by calling `.resolve()` on `tmpdir` immediately after creation.
+
+**lxml-xml self-closing non-void elements** — `lxml-xml` serialises empty elements as `<a/>`, `<div/>`, etc. Apple Books uses WebKit's HTML5 parser, which treats `<a/>` as an *unclosed opening tag*, corrupting the entire DOM. Fixed by post-processing the serialised XHTML with a regex that expands `<tag/>` → `<tag></tag>` for every non-void element (void elements like `<br/>`, `<img/>`, `<meta/>` are left alone). See `_expand_empty_elements()`.
+
+**Apple Books duplicate UUID rejection** — Apple Books identifies books by their `dc:identifier`. If the output EPUB carries the same UUID as the original already in the library, Books rejects the file with "formatted incorrectly" before even parsing content. Fixed by `patch_opf_identifier()` which rewrites the `dc:identifier` with a fresh `uuid.uuid4()` before repacking.
+
+---
+
 ## Known limitations / good next tasks
 
 **1. Fragment parser mismatch (most impactful bug risk)**
