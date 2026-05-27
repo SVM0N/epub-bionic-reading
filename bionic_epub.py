@@ -24,6 +24,7 @@ import re
 import shutil
 import sys
 import tempfile
+import uuid
 import zipfile
 from pathlib import Path
 from xml.etree import ElementTree as ET
@@ -293,6 +294,27 @@ def find_opf(epub_root: Path) -> Path | None:
     return None
 
 
+def patch_opf_identifier(opf_path: Path) -> None:
+    """Replace the EPUB unique identifier with a new UUID so Apple Books
+    treats the bionic output as a distinct book from the original."""
+    raw = opf_path.read_bytes()
+    new_id = str(uuid.uuid4())
+    # Replace any urn:uuid:... value inside a dc:identifier element
+    patched = re.sub(
+        rb'(<dc:identifier\b[^>]*>)[^<]*(</dc:identifier>)',
+        lambda m: m.group(1) + new_id.encode() + m.group(2),
+        raw,
+    )
+    if patched == raw:
+        # Fallback: no dc:identifier found; insert one after <metadata ...>
+        patched = re.sub(
+            rb'(<metadata\b[^>]*>)',
+            rb'\1<dc:identifier id="bionic-uuid">' + new_id.encode() + rb'</dc:identifier>',
+            raw, count=1,
+        )
+    opf_path.write_bytes(patched)
+
+
 def convert_epub(input_path: str, output_path: str, ratio: float,
                  min_length: int, opacity: float, verbose: bool = False) -> None:
     """
@@ -336,6 +358,10 @@ def convert_epub(input_path: str, output_path: str, ratio: float,
 
         if verbose:
             print(f"  OPF found: {opf_path.relative_to(epub_root)}")
+
+        # Give the output a fresh UUID so Apple Books doesn't confuse it
+        # with the original already in the library.
+        patch_opf_identifier(opf_path)
 
         content_files = find_content_files(opf_path, epub_root)
 
