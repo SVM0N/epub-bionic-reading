@@ -123,6 +123,27 @@ def bionify_text(text: str, ratio: float, min_length: int, opacity: float) -> st
 # HTML/XHTML processing
 # ---------------------------------------------------------------------------
 
+# HTML5 void elements — self-closing <tag/> is valid for these only.
+# Everything else must use explicit <tag></tag> or Apple Books (WebKit HTML5
+# parser) will treat <foo/> as an unclosed opening tag and break the DOM.
+_VOID_ELEMENTS = frozenset({
+    b'area', b'base', b'br', b'col', b'embed', b'hr', b'img', b'input',
+    b'link', b'meta', b'param', b'source', b'track', b'wbr',
+})
+
+_SELF_CLOSING_RE = re.compile(rb'<([A-Za-z][A-Za-z0-9:.-]*)((?:[^>"\']|"[^"]*"|\'[^\']*\')*)/>')
+
+def _expand_empty_elements(content: bytes) -> bytes:
+    """Expand <tag/> → <tag></tag> for non-void elements (HTML5 compatibility)."""
+    def _replace(m: re.Match) -> bytes:
+        tag_name = m.group(1)
+        local = tag_name.split(b':')[-1].lower()
+        if local in _VOID_ELEMENTS:
+            return m.group(0)
+        return b'<' + tag_name + m.group(2) + b'></' + tag_name + b'>'
+    return _SELF_CLOSING_RE.sub(_replace, content)
+
+
 # Tags whose text content should NOT be touched (metadata, scripts, etc.)
 SKIP_TAGS = {
     'script', 'style', 'code', 'pre', 'kbd', 'samp', 'var',
@@ -205,6 +226,10 @@ def process_html_content(html_bytes: bytes, ratio: float, min_length: int,
     # 'minimal' formatter: escapes &, <, > but preserves attribute quote style.
     # Works for both lxml and lxml-xml parsers in all BS4 versions.
     result = soup.encode(encoding=encoding, formatter='minimal')
+    # lxml-xml collapses empty non-void elements to <tag/>, which breaks
+    # Apple Books (WebKit parses XHTML as HTML5 and treats <a/> as unclosed).
+    if is_xhtml:
+        result = _expand_empty_elements(result)
     return result
 
 
